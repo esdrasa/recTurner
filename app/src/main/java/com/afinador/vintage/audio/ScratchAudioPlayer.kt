@@ -6,12 +6,16 @@ import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.os.Build
+import com.afinador.vintage.model.AudioEffect
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.sin
 
 /**
  * Núcleo matemático puro de reprodução com velocidade variável e DJ Scratch
@@ -100,7 +104,16 @@ class ScratchAudioPlayer {
     @Volatile
     private var currentLevel: Float = 0f
 
+    private val effectProcessor = AudioEffectProcessor()
+
     private var audioThread: Thread? = null
+
+    val currentEffect: AudioEffect
+        get() = effectProcessor.currentEffect
+
+    fun setEffect(effect: AudioEffect) {
+        effectProcessor.setEffect(effect)
+    }
 
     val hasAudio: Boolean
         get() = pcmSamples.isNotEmpty()
@@ -140,6 +153,9 @@ class ScratchAudioPlayer {
         if (playheadSample >= pcmSamples.size - 2) {
             playheadSample = 0.0
         }
+        if (!isScratchingFlag) {
+            currentRate = 1.0
+        }
         isPlayingFlag = true
         ensureAudioThread()
     }
@@ -158,6 +174,7 @@ class ScratchAudioPlayer {
         currentRate = 0.0
         playheadSample = 0.0
         currentLevel = 0f
+        effectProcessor.requestReset()
     }
 
     /**
@@ -202,7 +219,7 @@ class ScratchAudioPlayer {
                 AudioFormat.ENCODING_PCM_16BIT
             ).coerceAtLeast(chunkSize * 4)
 
-            val track = AudioTrack.Builder()
+            val trackBuilder = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -218,9 +235,13 @@ class ScratchAudioPlayer {
                 )
                 .setBufferSizeInBytes(minBuf)
                 .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                trackBuilder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            }
+            val track = trackBuilder.build()
 
             val outBuf = ShortArray(chunkSize)
+            var wowPhase = 0.0
 
             try {
                 track.play()
@@ -238,13 +259,23 @@ class ScratchAudioPlayer {
                         targetScratchRate *= 0.72
                         r
                     } else if (isPlayingFlag) {
-                        1.0
+                        if (effectProcessor.currentEffect == AudioEffect.LOFI_VINYL) {
+                            // Leve wow & flutter característico de toca-discos vinil
+                            wowPhase = (wowPhase + 2.0 * PI * 0.55 * chunkSize / sr) % (2.0 * PI)
+                            1.0 + 0.004 * sin(wowPhase)
+                        } else {
+                            1.0
+                        }
                     } else {
                         0.0
                     }
 
-                    // Suavização leve para evitar estalos ao inverter direção do scratch
-                    currentRate = currentRate * 0.45 + desiredRate * 0.55
+                    // Suavização apenas no DJ Scratch; no PLAY normal inicia instantaneamente em 1.0x
+                    currentRate = if (isScratchingFlag) {
+                        currentRate * 0.45 + desiredRate * 0.55
+                    } else {
+                        desiredRate
+                    }
 
                     val newPos = ScratchResampler.renderChunk(
                         source = samples,
@@ -253,6 +284,9 @@ class ScratchAudioPlayer {
                         output = outBuf
                     )
                     playheadSample = newPos
+
+                    // Aplica o filtro de voz/áudio ativo em tempo real
+                    effectProcessor.process(outBuf, sr)
 
                     // Calcula nível de saída para o VU meter do OLED
                     var peak = 0

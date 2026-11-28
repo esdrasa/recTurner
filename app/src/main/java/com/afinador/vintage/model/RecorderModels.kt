@@ -44,3 +44,15 @@ enum class TransportState {
     PAUSED,
     SCRATCHING
 }
+
+enum class AudioEffect(
+    val shortLabel: String,
+    val label: String,
+    val description: String
+) {
+    NONE("OFF", "Original (Limpo)", "Áudio natural sem filtros"),
+    ROBOT("ROBÔ", "Voz de Robô", "Ring modulation metálico + ressonância"),
+    DJ("DJ FX", "DJ Mixer", "Filtro ressonante dinâmico + echo dub"),
+    LOFI_VINYL("VINIL", "Lo-Fi Vinil", "Timbre quente de disco + estalos e chiado"),
+    AUTOTUNE("TUNE", "Autotune Básico", "Correção cromática de afinação em tempo real")
+}
