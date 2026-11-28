@@ -6,6 +6,21 @@ O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-28
+### Adicionado
+- Motor DSP em tempo real (`AudioEffectProcessor`) com 4 filtros de voz e áudio integrados ao `ScratchAudioPlayer`: **Voz de Robô** (*ring modulation* + *comb filter*), **DJ Mixer** (filtro biquad ressonante com LFO + *echo* dub), **Lo-Fi Vinil** (passa-banda quente + saturação + chiado/estalos + *wow & flutter*) e **Autotune Básico** (YIN + *pitch shifter* granular).
+- Modal `AUDIO FX // FILTROS` e badge clicável `FX` no visor OLED para alternar efeitos ao vivo durante a reprodução.
+- Menu dropdown (`⋮`) nos cards da `TAPE LIBRARY` e no card do take ativo com as 4 ações (`Filtros FX`, `Renomear`, `Compartilhar`, `Excluir`).
+- Testes unitários dos 4 filtros DSP e da quantização cromática do autotune em `ScratchAndRecorderTest`.
+
+### Alterado
+- Removido o texto `"SEGURE E GIRE A RODA PARA DJ SCRATCH"` da tela do gravador quando já há áudio carregado.
+
+### Corrigido
+- Eliminado o efeito de fade-in no início das gravações priorizando `AudioSource.UNPROCESSED` / `VOICE_RECOGNITION` (evitando AGC agressivo do `MIC`).
+- Eliminado o arranque lento/fade-in ao iniciar a reprodução normal no `ScratchAudioPlayer` (suavização de velocidade mantida apenas no *DJ Scratch*) e ativado modo de baixa latência no `AudioTrack`.
+- Movida a inicialização do `MediaRecorder` para `Dispatchers.IO` com proteção contra duplo clique para reduzir o atraso ao pressionar `REC`.
+
 ## [1.2.0] - 2026-11-27
 ### Adicionado
 - Renomeação segura de arquivos gravados (`.m4a`) com sanitização de caracteres inválidos, validação de nomes vazios/duplicados e modal `RENAME TAKE`.
