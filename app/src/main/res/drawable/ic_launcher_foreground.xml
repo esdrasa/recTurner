@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Machined aluminum outer bezel -->
+    <path
+        android:fillColor="#A6A9A4"
+        android:pathData="M54,20a34,34 0 1,0 0,68a34,34 0 1,0 0,-68z" />
+    <!-- Precision off-white dial face -->
+    <path
+        android:fillColor="#F8F8F5"
+        android:pathData="M54,25a29,29 0 1,0 0,58a29,29 0 1,0 0,-58z" />
+    <!-- Top TE Orange zero marker -->
+    <path
+        android:fillColor="#FF5500"
+        android:pathData="M52.5,27h3v8h-3z" />
+    <!-- Precision orange needle -->
+    <path
+        android:fillColor="#FF5500"
+        android:pathData="M54,31L56,54L54,70L52,54Z" />
+    <!-- TP-7 style center cap -->
+    <path
+        android:fillColor="#2C2E33"
+        android:pathData="M54,47a7,7 0 1,0 0,14a7,7 0 1,0 0,-14z" />
+    <path
+        android:fillColor="#FF5500"
+        android:pathData="M54,51.5a2.5,2.5 0 1,0 0,5a2.5,2.5 0 1,0 0,-5z" />
+</vector>
