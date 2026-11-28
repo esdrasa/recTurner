@@ -19,7 +19,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -41,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.afinador.vintage.model.AudioBitrate
+import com.afinador.vintage.model.AudioEffect
 import com.afinador.vintage.model.RecordingItem
 import com.afinador.vintage.ui.theme.VintageColors
 import java.util.Locale
@@ -140,10 +146,240 @@ fun BitrateSelectorDialog(
 }
 
 @Composable
+fun AudioEffectSelectorDialog(
+    currentEffect: AudioEffect,
+    onSelect: (AudioEffect) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(VintageColors.ChassisLight)
+                .border(2.dp, VintageColors.AluminumDark.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                .padding(18.dp)
+        ) {
+            Text(
+                text = "AUDIO FX // FILTROS",
+                color = VintageColors.InkDark,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AudioEffect.entries.forEach { effect ->
+                    val selected = effect == currentEffect
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) VintageColors.OledBackground else VintageColors.KeycapTop)
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) VintageColors.TeOrange else VintageColors.ChassisBevelShadow.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable { onSelect(effect) }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = effect.label.uppercase(),
+                                color = if (selected) VintageColors.TeOrange else VintageColors.InkDark,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = effect.description,
+                                color = if (selected) VintageColors.TextMutedOnOled else VintageColors.InkMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+
+                        if (selected) {
+                            Text(
+                                text = "ATIVO",
+                                color = VintageColors.LedGreen,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(VintageColors.KeycapDarkBottom)
+                    .clickable(onClick = onDismiss)
+                    .padding(vertical = 11.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "FECHAR",
+                    color = VintageColors.TextOnOled,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun TakeActionsDropdownButton(
+    iconTint: Color,
+    activeEffectTag: String? = null,
+    onOpenEffects: () -> Unit,
+    onRename: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { expanded = true },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = "Opções do take",
+                tint = iconTint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier
+                .background(VintageColors.OledBackground)
+                .border(1.dp, VintageColors.OledBorder, RoundedCornerShape(8.dp))
+        ) {
+            val fxText = if (activeEffectTag != null) "Filtros FX ($activeEffectTag)" else "Filtros FX"
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = fxText,
+                        color = VintageColors.TeOrange,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = VintageColors.TeOrange,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    onOpenEffects()
+                }
+            )
+
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "Renomear",
+                        color = VintageColors.TextOnOled,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = null,
+                        tint = VintageColors.TextOnOled,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    onRename()
+                }
+            )
+
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "Compartilhar",
+                        color = VintageColors.TextOnOled,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        tint = VintageColors.LedGreen,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    onShare()
+                }
+            )
+
+            HorizontalDivider(color = VintageColors.OledBorder)
+
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "Excluir",
+                        color = Color(0xFFFF6B57),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        tint = Color(0xFFFF6B57),
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    onDelete()
+                }
+            )
+        }
+    }
+}
+
+@Composable
 fun RecordingsLibraryDialog(
     recordings: List<RecordingItem>,
     selectedFilePath: String?,
+    activeEffect: AudioEffect,
     onSelect: (RecordingItem) -> Unit,
+    onOpenEffects: (RecordingItem) -> Unit,
     onRenameRequest: (RecordingItem) -> Unit,
     onShare: (RecordingItem) -> Unit,
     onDelete: (RecordingItem) -> Unit,
@@ -242,58 +478,14 @@ fun RecordingsLibraryDialog(
                                     )
                                 }
 
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    // Botão Renomear
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .clip(RoundedCornerShape(7.dp))
-                                            .clickable { onRenameRequest(item) },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Edit,
-                                            contentDescription = "Renomear gravação",
-                                            tint = iconTint,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-
-                                    // Botão Compartilhar
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .clip(RoundedCornerShape(7.dp))
-                                            .clickable { onShare(item) },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Share,
-                                            contentDescription = "Compartilhar gravação",
-                                            tint = VintageColors.TeOrange,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-
-                                    // Botão Excluir
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .clip(RoundedCornerShape(7.dp))
-                                            .clickable { onDelete(item) },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = "Excluir gravação",
-                                            tint = if (isLoaded) VintageColors.TextMutedOnOled else VintageColors.InkMuted,
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                    }
-                                }
+                                TakeActionsDropdownButton(
+                                    iconTint = iconTint,
+                                    activeEffectTag = if (isLoaded && activeEffect != AudioEffect.NONE) activeEffect.shortLabel else null,
+                                    onOpenEffects = { onOpenEffects(item) },
+                                    onRename = { onRenameRequest(item) },
+                                    onShare = { onShare(item) },
+                                    onDelete = { onDelete(item) }
+                                )
                             }
                         }
                     }

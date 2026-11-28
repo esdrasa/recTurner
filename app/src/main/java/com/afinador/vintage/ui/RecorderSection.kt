@@ -18,12 +18,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -53,11 +51,14 @@ import com.afinador.vintage.audio.AudioRecorderEngine
 import com.afinador.vintage.audio.RenameResult
 import com.afinador.vintage.audio.ScratchAudioPlayer
 import com.afinador.vintage.model.AudioBitrate
+import com.afinador.vintage.model.AudioEffect
 import com.afinador.vintage.model.RecordingItem
 import com.afinador.vintage.model.TransportState
+import com.afinador.vintage.ui.components.AudioEffectSelectorDialog
 import com.afinador.vintage.ui.components.BitrateSelectorDialog
 import com.afinador.vintage.ui.components.RecordingsLibraryDialog
 import com.afinador.vintage.ui.components.RenameRecordingDialog
+import com.afinador.vintage.ui.components.TakeActionsDropdownButton
 import com.afinador.vintage.ui.components.Tp7TapeWheel
 import com.afinador.vintage.ui.components.formatDurationMs
 import com.afinador.vintage.ui.theme.VintageColors
@@ -79,6 +80,7 @@ fun RecorderSection(
     val scratchPlayer = remember { ScratchAudioPlayer() }
 
     var selectedBitrate by remember { mutableStateOf(AudioBitrate.KBPS_192) }
+    var selectedEffect by remember { mutableStateOf(AudioEffect.NONE) }
     var recordings by remember { mutableStateOf<List<RecordingItem>>(emptyList()) }
     var loadedItem by remember { mutableStateOf<RecordingItem?>(null) }
     var transportState by remember { mutableStateOf(TransportState.IDLE) }
@@ -89,10 +91,12 @@ fun RecorderSection(
     var vuLevel by remember { mutableFloatStateOf(0f) }
 
     var showBitrateDialog by remember { mutableStateOf(false) }
+    var showEffectDialog by remember { mutableStateOf(false) }
     var showLibraryDialog by remember { mutableStateOf(false) }
     var renamingItem by remember { mutableStateOf<RecordingItem?>(null) }
     var renameError by remember { mutableStateOf<String?>(null) }
     var isLoadingTrack by remember { mutableStateOf(false) }
+    var isStartingRecording by remember { mutableStateOf(false) }
 
     fun loadRecordingIntoDeck(item: RecordingItem) {
         scope.launch {
@@ -107,6 +111,24 @@ fun RecorderSection(
                 transportState = TransportState.IDLE
             }
             isLoadingTrack = false
+        }
+    }
+
+    fun deleteTake(item: RecordingItem) {
+        scope.launch {
+            if (loadedItem?.file?.absolutePath == item.file.absolutePath) {
+                scratchPlayer.stop()
+                loadedItem = null
+                progressFraction = 0f
+                displayTimeMs = 0L
+                transportState = TransportState.IDLE
+            }
+            withContext(Dispatchers.IO) { recorderEngine.deleteRecording(item) }
+            val updated = withContext(Dispatchers.IO) { recorderEngine.listRecordings() }
+            recordings = updated
+            if (loadedItem == null && updated.isNotEmpty()) {
+                loadRecordingIntoDeck(updated.first())
+            }
         }
     }
 
@@ -185,6 +207,12 @@ fun RecorderSection(
             },
             bitrateLabel = "${selectedBitrate.kbps} KBPS AAC",
             trackName = loadedItem?.name ?: "SEM GRAVAÇÃO",
+            activeEffect = selectedEffect,
+            onEffectClick = {
+                if (transportState != TransportState.RECORDING) {
+                    showEffectDialog = true
+                }
+            },
             vuLevel = vuLevel,
             transportState = transportState
         )
@@ -271,13 +299,19 @@ fun RecorderSection(
                                     loadRecordingIntoDeck(newItem)
                                 }
                             }
-                        } else {
+                        } else if (!isStartingRecording) {
+                            isStartingRecording = true
                             scratchPlayer.stop()
-                            val started = recorderEngine.startRecording(selectedBitrate)
-                            if (started != null) {
-                                progressFraction = 0f
-                                displayTimeMs = 0L
-                                transportState = TransportState.RECORDING
+                            scope.launch {
+                                val started = withContext(Dispatchers.IO) {
+                                    recorderEngine.startRecording(selectedBitrate)
+                                }
+                                isStartingRecording = false
+                                if (started != null) {
+                                    progressFraction = 0f
+                                    displayTimeMs = 0L
+                                    transportState = TransportState.RECORDING
+                                }
                             }
                         }
                     }
@@ -353,18 +387,16 @@ fun RecorderSection(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            if (!scratchPlayer.hasAudio) {
+                Spacer(modifier = Modifier.height(6.dp))
 
-            Text(
-                text = if (scratchPlayer.hasAudio) {
-                    "SEGURE E GIRE A RODA PARA DJ SCRATCH"
-                } else {
-                    "PRESSIONE REC PARA GRAVAR UM TAKE"
-                },
-                color = VintageColors.InkMuted,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp
-            )
+                Text(
+                    text = "PRESSIONE REC PARA GRAVAR UM TAKE",
+                    color = VintageColors.InkMuted,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -470,39 +502,17 @@ fun RecorderSection(
 
                     val activeTake = loadedItem
                     if (activeTake != null && transportState != TransportState.RECORDING) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable {
-                                        renameError = null
-                                        renamingItem = activeTake
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = "Renomear take atual",
-                                    tint = VintageColors.InkDark,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { recorderEngine.shareRecording(activeTake) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Share,
-                                    contentDescription = "Compartilhar take atual",
-                                    tint = VintageColors.TeOrange,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        }
+                        TakeActionsDropdownButton(
+                            iconTint = VintageColors.InkDark,
+                            activeEffectTag = if (selectedEffect != AudioEffect.NONE) selectedEffect.shortLabel else null,
+                            onOpenEffects = { showEffectDialog = true },
+                            onRename = {
+                                renameError = null
+                                renamingItem = activeTake
+                            },
+                            onShare = { recorderEngine.shareRecording(activeTake) },
+                            onDelete = { deleteTake(activeTake) }
+                        )
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.GraphicEq,
@@ -564,13 +574,33 @@ fun RecorderSection(
         )
     }
 
+    if (showEffectDialog) {
+        AudioEffectSelectorDialog(
+            currentEffect = selectedEffect,
+            onSelect = { effect ->
+                selectedEffect = effect
+                scratchPlayer.setEffect(effect)
+                showEffectDialog = false
+            },
+            onDismiss = { showEffectDialog = false }
+        )
+    }
+
     if (showLibraryDialog) {
         RecordingsLibraryDialog(
             recordings = recordings,
             selectedFilePath = loadedItem?.file?.absolutePath,
+            activeEffect = selectedEffect,
             onSelect = { item ->
                 showLibraryDialog = false
                 loadRecordingIntoDeck(item)
+            },
+            onOpenEffects = { item ->
+                showLibraryDialog = false
+                if (loadedItem?.file?.absolutePath != item.file.absolutePath) {
+                    loadRecordingIntoDeck(item)
+                }
+                showEffectDialog = true
             },
             onRenameRequest = { item ->
                 renameError = null
@@ -580,19 +610,7 @@ fun RecorderSection(
                 recorderEngine.shareRecording(item)
             },
             onDelete = { item ->
-                scope.launch {
-                    if (loadedItem?.file?.absolutePath == item.file.absolutePath) {
-                        scratchPlayer.stop()
-                        loadedItem = null
-                        transportState = TransportState.IDLE
-                    }
-                    withContext(Dispatchers.IO) { recorderEngine.deleteRecording(item) }
-                    val updated = withContext(Dispatchers.IO) { recorderEngine.listRecordings() }
-                    recordings = updated
-                    if (loadedItem == null && updated.isNotEmpty()) {
-                        loadRecordingIntoDeck(updated.first())
-                    }
-                }
+                deleteTake(item)
             },
             onDismiss = { showLibraryDialog = false }
         )
@@ -642,6 +660,8 @@ private fun RecorderOledDisplay(
     statusLabel: String,
     bitrateLabel: String,
     trackName: String,
+    activeEffect: AudioEffect,
+    onEffectClick: () -> Unit,
     vuLevel: Float,
     transportState: TransportState
 ) {
@@ -726,14 +746,47 @@ private fun RecorderOledDisplay(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            Text(
-                text = trackName,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = VintageColors.TextMutedOnOled,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = trackName,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = VintageColors.TextMutedOnOled,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp
+                )
+
+                val isFxActive = activeEffect != AudioEffect.NONE
+                Box(
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            if (isFxActive) VintageColors.TeOrange.copy(alpha = 0.22f)
+                            else Color(0xFF1F2228)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (isFxActive) VintageColors.TeOrange else VintageColors.OledBorder,
+                            shape = RoundedCornerShape(4.dp)
+                        )
+                        .clickable(onClick = onEffectClick)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "FX:${activeEffect.shortLabel}",
+                        color = if (isFxActive) VintageColors.TeOrange else VintageColors.TextMutedOnOled,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.sp
+                    )
+                }
+            }
         }
     }
 }
