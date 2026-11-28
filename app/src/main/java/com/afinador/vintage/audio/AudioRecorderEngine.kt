@@ -2,6 +2,7 @@ package com.afinador.vintage.audio
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaRecorder
 import android.os.Build
@@ -75,43 +76,60 @@ class AudioRecorderEngine(private val context: Context) {
     val isRecording: Boolean
         get() = mediaRecorder != null
 
+    private fun preferredAudioSources(): List<Int> {
+        val sources = mutableListOf<Int>()
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val supportsUnprocessed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+            audioManager?.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true"
+
+        if (supportsUnprocessed) {
+            sources.add(MediaRecorder.AudioSource.UNPROCESSED)
+        }
+        // VOICE_RECOGNITION desativa AGC/supressão agressiva na maioria dos Androids, evitando o fade-in inicial
+        sources.add(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+        sources.add(MediaRecorder.AudioSource.MIC)
+        return sources
+    }
+
     fun startRecording(bitrate: AudioBitrate): File? {
         stopRecording()
 
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val file = File(recordingsDir, "REC_${stamp}_${bitrate.kbps}k.m4a")
 
-        val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            MediaRecorder(context)
-        } else {
-            @Suppress("DEPRECATION")
-            MediaRecorder()
-        }
+        for (audioSource in preferredAudioSources()) {
+            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(context)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
 
-        return try {
-            recorder.apply {
-                setAudioSource(MediaRecorder.AudioSource.MIC)
-                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                setAudioChannels(1)
-                setAudioSamplingRate(44100)
-                setAudioEncodingBitRate(bitrate.bps)
-                setOutputFile(file.absolutePath)
-                prepare()
-                start()
-            }
-            mediaRecorder = recorder
-            currentFile = file
-            recordingStartMs = System.currentTimeMillis()
-            file
-        } catch (_: Exception) {
             try {
-                recorder.release()
+                recorder.apply {
+                    setAudioSource(audioSource)
+                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    setAudioChannels(1)
+                    setAudioSamplingRate(44100)
+                    setAudioEncodingBitRate(bitrate.bps)
+                    setOutputFile(file.absolutePath)
+                    prepare()
+                    start()
+                }
+                mediaRecorder = recorder
+                currentFile = file
+                recordingStartMs = System.currentTimeMillis()
+                return file
             } catch (_: Exception) {
+                try {
+                    recorder.release()
+                } catch (_: Exception) {
+                }
+                if (file.exists()) file.delete()
             }
-            if (file.exists()) file.delete()
-            null
         }
+        return null
     }
 
     fun stopRecording(): File? {
