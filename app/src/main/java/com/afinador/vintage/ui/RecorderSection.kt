@@ -18,10 +18,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -48,12 +50,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.afinador.vintage.audio.AudioRecorderEngine
+import com.afinador.vintage.audio.RenameResult
 import com.afinador.vintage.audio.ScratchAudioPlayer
 import com.afinador.vintage.model.AudioBitrate
 import com.afinador.vintage.model.RecordingItem
 import com.afinador.vintage.model.TransportState
 import com.afinador.vintage.ui.components.BitrateSelectorDialog
 import com.afinador.vintage.ui.components.RecordingsLibraryDialog
+import com.afinador.vintage.ui.components.RenameRecordingDialog
 import com.afinador.vintage.ui.components.Tp7TapeWheel
 import com.afinador.vintage.ui.components.formatDurationMs
 import com.afinador.vintage.ui.theme.VintageColors
@@ -86,6 +90,8 @@ fun RecorderSection(
 
     var showBitrateDialog by remember { mutableStateOf(false) }
     var showLibraryDialog by remember { mutableStateOf(false) }
+    var renamingItem by remember { mutableStateOf<RecordingItem?>(null) }
+    var renameError by remember { mutableStateOf<String?>(null) }
     var isLoadingTrack by remember { mutableStateOf(false) }
 
     fun loadRecordingIntoDeck(item: RecordingItem) {
@@ -422,7 +428,7 @@ fun RecorderSection(
                     }
                 }
 
-                // Painel central clicável (abre biblioteca)
+                // Painel central clicável (abre biblioteca) + atalhos de renomear/compartilhar o take atual
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -436,7 +442,7 @@ fun RecorderSection(
                         )
                         .border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
                         .clickable { showLibraryDialog = true }
-                        .padding(horizontal = 12.dp),
+                        .padding(start = 12.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -462,12 +468,51 @@ fun RecorderSection(
                         )
                     }
 
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = null,
-                        tint = VintageColors.TeOrange,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    val activeTake = loadedItem
+                    if (activeTake != null && transportState != TransportState.RECORDING) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        renameError = null
+                                        renamingItem = activeTake
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Renomear take atual",
+                                    tint = VintageColors.InkDark,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { recorderEngine.shareRecording(activeTake) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = "Compartilhar take atual",
+                                    tint = VintageColors.TeOrange,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = null,
+                            tint = VintageColors.TeOrange,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .size(18.dp)
+                        )
+                    }
                 }
 
                 // Botão Seletor de Bitrate
@@ -527,6 +572,13 @@ fun RecorderSection(
                 showLibraryDialog = false
                 loadRecordingIntoDeck(item)
             },
+            onRenameRequest = { item ->
+                renameError = null
+                renamingItem = item
+            },
+            onShare = { item ->
+                recorderEngine.shareRecording(item)
+            },
             onDelete = { item ->
                 scope.launch {
                     if (loadedItem?.file?.absolutePath == item.file.absolutePath) {
@@ -543,6 +595,43 @@ fun RecorderSection(
                 }
             },
             onDismiss = { showLibraryDialog = false }
+        )
+    }
+
+    val targetToRename = renamingItem
+    if (targetToRename != null) {
+        RenameRecordingDialog(
+            item = targetToRename,
+            errorMessage = renameError,
+            onConfirm = { newName ->
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        recorderEngine.renameRecording(targetToRename, newName)
+                    }
+                    when (result) {
+                        is RenameResult.Success -> {
+                            val updatedList = withContext(Dispatchers.IO) {
+                                recorderEngine.listRecordings()
+                            }
+                            recordings = updatedList
+                            if (loadedItem?.file?.absolutePath == targetToRename.file.absolutePath) {
+                                loadedItem = updatedList.firstOrNull {
+                                    it.file.absolutePath == result.updatedFile.absolutePath
+                                }
+                            }
+                            renameError = null
+                            renamingItem = null
+                        }
+                        is RenameResult.Error -> {
+                            renameError = result.message
+                        }
+                    }
+                }
+            },
+            onDismiss = {
+                renameError = null
+                renamingItem = null
+            }
         )
     }
 }

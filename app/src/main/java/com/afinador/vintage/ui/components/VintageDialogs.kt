@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.afinador.vintage.BuildConfig
 import com.afinador.vintage.model.TuningCategory
 import com.afinador.vintage.model.TuningPreset
 import com.afinador.vintage.model.TuningPresets
@@ -327,7 +328,16 @@ fun CalibrationInfoDialog(
                 lineHeight = 18.sp
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = "recTurner v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                color = VintageColors.InkSubtle,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             Box(
                 modifier = Modifier

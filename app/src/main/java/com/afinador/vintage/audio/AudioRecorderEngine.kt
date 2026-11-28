@@ -1,9 +1,11 @@
 package com.afinador.vintage.audio
 
 import android.content.Context
+import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.media.MediaRecorder
 import android.os.Build
+import androidx.core.content.FileProvider
 import com.afinador.vintage.model.AudioBitrate
 import com.afinador.vintage.model.RecordingItem
 import java.io.File
@@ -11,9 +13,55 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+sealed class RenameResult {
+    data class Success(val updatedFile: File) : RenameResult()
+    data class Error(val message: String) : RenameResult()
+}
+
+object RecordingFileUtils {
+    private val INVALID_CHARS_REGEX = Regex("[\\\\/:*?\"<>|\\r\\n\\t]")
+
+    fun sanitizeFileName(rawName: String): String {
+        return rawName
+            .trim()
+            .removeSuffix(".m4a")
+            .removeSuffix(".M4A")
+            .replace(INVALID_CHARS_REGEX, "_")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trim('.')
+    }
+
+    fun renameAudioFile(sourceFile: File, rawNewName: String): RenameResult {
+        if (!sourceFile.exists()) {
+            return RenameResult.Error("Arquivo original não encontrado.")
+        }
+        val cleanName = sanitizeFileName(rawNewName)
+        if (cleanName.isBlank()) {
+            return RenameResult.Error("Digite um nome válido.")
+        }
+
+        val parentDir = sourceFile.parentFile ?: return RenameResult.Error("Diretório inválido.")
+        val targetFile = File(parentDir, "$cleanName.m4a")
+
+        if (targetFile.absolutePath.equals(sourceFile.absolutePath, ignoreCase = true)) {
+            return RenameResult.Success(sourceFile)
+        }
+        if (targetFile.exists()) {
+            return RenameResult.Error("Já existe uma gravação com esse nome.")
+        }
+
+        return if (sourceFile.renameTo(targetFile)) {
+            RenameResult.Success(targetFile)
+        } else {
+            RenameResult.Error("Não foi possível renomear o arquivo.")
+        }
+    }
+}
+
 /**
  * Gerencia gravações de áudio em AAC (.m4a) respeitando o bitrate escolhido pelo usuário
- * (64, 128, 192, 256 ou 320 kbps), além de listar e excluir gravações salvas.
+ * (64, 128, 192, 256 ou 320 kbps), além de listar, renomear, compartilhar e excluir gravações.
  */
 class AudioRecorderEngine(private val context: Context) {
 
@@ -85,10 +133,6 @@ class AudioRecorderEngine(private val context: Context) {
         }
     }
 
-    /**
-     * Retorna a amplitude normalizada (0f..1f) do microfone durante a gravação
-     * para animar o VU meter no visor OLED.
-     */
     fun getNormalizedAmplitude(): Float {
         val recorder = mediaRecorder ?: return 0f
         return try {
@@ -110,8 +154,11 @@ class AudioRecorderEngine(private val context: Context) {
         return files
             .sortedByDescending { it.lastModified() }
             .map { file ->
-                val kbps = Regex("_(\\d+)k\\.m4a$").find(file.name)?.groupValues?.get(1)?.toIntOrNull() ?: 128
-                val durationMs = extractDurationMs(file)
+                val (durationMs, metaKbps) = extractAudioMetadata(file)
+                val nameKbps = Regex("_(\\d+)k\\.m4a$", RegexOption.IGNORE_CASE)
+                    .find(file.name)?.groupValues?.get(1)?.toIntOrNull()
+                val kbps = nameKbps ?: metaKbps ?: 128
+
                 RecordingItem(
                     file = file,
                     name = file.nameWithoutExtension,
@@ -123,17 +170,51 @@ class AudioRecorderEngine(private val context: Context) {
             }
     }
 
+    fun renameRecording(item: RecordingItem, newName: String): RenameResult {
+        return RecordingFileUtils.renameAudioFile(item.file, newName)
+    }
+
+    fun shareRecording(item: RecordingItem): Boolean {
+        if (!item.file.exists()) return false
+        return try {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                item.file
+            )
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "audio/mp4"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, item.name)
+                putExtra(Intent.EXTRA_TITLE, item.file.name)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(sendIntent, "Compartilhar ${item.name}").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun deleteRecording(item: RecordingItem): Boolean {
         return item.file.delete()
     }
 
-    private fun extractDurationMs(file: File): Long {
+    private fun extractAudioMetadata(file: File): Pair<Long, Int?> {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(file.absolutePath)
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+            val bitrateBps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+                ?.toIntOrNull()
+            val kbps = bitrateBps?.takeIf { it > 0 }?.let { (it + 500) / 1000 }
+            duration to kbps
         } catch (_: Exception) {
-            0L
+            0L to null
         } finally {
             try {
                 retriever.release()
