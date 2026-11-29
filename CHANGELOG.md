@@ -6,6 +6,23 @@ O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-11-29
+### Melhorado
+- Silhueta do metrônomo redesenhada em formato arredondado orgânico (estilo Wittner Taktell Piccolo com topo em domo suave, laterais curvas, pezinhos cilíndricos e placa frontal prateada).
+- Arraste do peso deslizante na haste totalmente livre e contínuo (corrigido o reinício do gesto a cada step de BPM).
+- Auto-play imediato ao empurrar, puxar ou tocar no pêndulo, continuando a oscilação exatamente do ângulo em que o dedo soltou (`startFromAngle`).
+- Transição de **slide lateral** ao alternar entre os modos `TUNER` e `REC`.
+- Transição com **efeito de morph** ao abrir e fechar o metrônomo a partir do botão no canto superior direito ao círculo central.
+
+## [1.4.0] - 2026-11-29
+### Adicionado
+- Metrônomo analógico vintage (formato piramidal Wittner/Hoseyin com acabamento industrial Teenage Engineering) acessível por um pequeno botão minimalista com ícone de metrônomo no canto superior direito ao círculo central em ambos os modos (`TUNER` e `REC`).
+- Pêndulo interativo com física harmônica real: arraste o peso deslizante verticalmente na haste para ajustar o BPM (`40`–`208`) e empurre o pêndulo lateralmente para iniciar ou centralize para parar.
+- Controles finos de tempo (`-5`, `-1`, `+1`, `+5`, digitação exata de BPM, `TAP TEMPO`) e seletor de compasso (`1/4` a `7/8`).
+- **Modo Bolso (Vibração)**: feedback háptico silencioso distinguindo tempo forte e tempo fraco, permitindo usar o celular no bolso como metrônomo.
+- Gravação simultânea com metrônomo no modo `REC` quando fones de ouvido estão conectados (com detecção automática de fones via `AudioManager` e silenciamento preventivo quando sem fones).
+- Testes unitários de física do metrônomo em `MetronomeEngineTest`.
+
 ## [1.3.0] - 2026-11-28
 ### Adicionado
 - Motor DSP em tempo real (`AudioEffectProcessor`) com 4 filtros de voz e áudio integrados ao `ScratchAudioPlayer`: **Voz de Robô** (*ring modulation* + *comb filter*), **DJ Mixer** (filtro biquad ressonante com LFO + *echo* dub), **Lo-Fi Vinil** (passa-banda quente + saturação + chiado/estalos + *wow & flutter*) e **Autotune Básico** (YIN + *pitch shifter* granular).
