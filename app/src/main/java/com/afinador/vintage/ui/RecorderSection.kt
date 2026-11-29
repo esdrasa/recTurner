@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -37,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -48,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.afinador.vintage.audio.AudioRecorderEngine
+import com.afinador.vintage.audio.MetronomeEngine
 import com.afinador.vintage.audio.RenameResult
 import com.afinador.vintage.audio.ScratchAudioPlayer
 import com.afinador.vintage.model.AudioBitrate
@@ -56,6 +59,7 @@ import com.afinador.vintage.model.RecordingItem
 import com.afinador.vintage.model.TransportState
 import com.afinador.vintage.ui.components.AudioEffectSelectorDialog
 import com.afinador.vintage.ui.components.BitrateSelectorDialog
+import com.afinador.vintage.ui.components.MinimalMetronomeCornerButton
 import com.afinador.vintage.ui.components.RecordingsLibraryDialog
 import com.afinador.vintage.ui.components.RenameRecordingDialog
 import com.afinador.vintage.ui.components.TakeActionsDropdownButton
@@ -71,6 +75,8 @@ import kotlinx.coroutines.withContext
 fun RecorderSection(
     hasAudioPermission: Boolean,
     onRequestPermission: () -> Unit,
+    metronomeEngine: MetronomeEngine,
+    onOpenMetronome: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -78,6 +84,7 @@ fun RecorderSection(
 
     val recorderEngine = remember { AudioRecorderEngine(context) }
     val scratchPlayer = remember { ScratchAudioPlayer() }
+    val metronomeState by metronomeEngine.state.collectAsState()
 
     var selectedBitrate by remember { mutableStateOf(AudioBitrate.KBPS_192) }
     var selectedEffect by remember { mutableStateOf(AudioEffect.NONE) }
@@ -184,6 +191,7 @@ fun RecorderSection(
 
     DisposableEffect(Unit) {
         onDispose {
+            metronomeEngine.setRecordingActive(false)
             recorderEngine.release()
             scratchPlayer.release()
         }
@@ -247,6 +255,16 @@ fun RecorderSection(
                     }
                 }
             )
+
+            // Botão minimalista de metrônomo no canto superior direito ao círculo central
+            MinimalMetronomeCornerButton(
+                isRunning = metronomeState.isRunning,
+                isAccentBeat = metronomeState.currentBeat == 1,
+                onClick = onOpenMetronome,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 6.dp, end = 2.dp)
+            )
         }
 
         // Botões físicos de transporte estilo Teenage Engineering (REC / PLAY / STOP)
@@ -285,6 +303,7 @@ fun RecorderSection(
                     onClick = {
                         if (isRec) {
                             scope.launch {
+                                metronomeEngine.setRecordingActive(false)
                                 val savedFile = withContext(Dispatchers.IO) {
                                     recorderEngine.stopRecording()
                                 }
@@ -302,6 +321,7 @@ fun RecorderSection(
                         } else if (!isStartingRecording) {
                             isStartingRecording = true
                             scratchPlayer.stop()
+                            metronomeEngine.setRecordingActive(true)
                             scope.launch {
                                 val started = withContext(Dispatchers.IO) {
                                     recorderEngine.startRecording(selectedBitrate)
@@ -311,6 +331,8 @@ fun RecorderSection(
                                     progressFraction = 0f
                                     displayTimeMs = 0L
                                     transportState = TransportState.RECORDING
+                                } else {
+                                    metronomeEngine.setRecordingActive(false)
                                 }
                             }
                         }
@@ -359,6 +381,7 @@ fun RecorderSection(
                     onClick = {
                         if (transportState == TransportState.RECORDING) {
                             scope.launch {
+                                metronomeEngine.setRecordingActive(false)
                                 val savedFile = withContext(Dispatchers.IO) {
                                     recorderEngine.stopRecording()
                                 }
@@ -387,16 +410,31 @@ fun RecorderSection(
                 }
             }
 
-            if (!scratchPlayer.hasAudio) {
-                Spacer(modifier = Modifier.height(6.dp))
+            // Mantém sempre o espaço reservado (efeito INVISIBLE em vez de GONE) para evitar saltos bruscos de layout
+            val showMetronomeRecHint = transportState == TransportState.RECORDING && metronomeState.isRunning
+            val showEmptyHint = !scratchPlayer.hasAudio
+            val hintVisible = showMetronomeRecHint || showEmptyHint
 
-                Text(
-                    text = "PRESSIONE REC PARA GRAVAR UM TAKE",
-                    color = VintageColors.InkMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp
-                )
-            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = when {
+                    showMetronomeRecHint && metronomeState.headphonesConnected ->
+                        "METRÔNOMO ${metronomeState.bpm} BPM NOS FONES • GRAVANDO"
+                    showMetronomeRecHint ->
+                        "CONECTE FONES P/ OUVIR O METRÔNOMO NA GRAVAÇÃO"
+                    else ->
+                        "PRESSIONE REC PARA GRAVAR UM TAKE"
+                },
+                color = when {
+                    showMetronomeRecHint && metronomeState.headphonesConnected -> VintageColors.LedGreen
+                    showMetronomeRecHint -> VintageColors.TeOrange
+                    else -> VintageColors.InkMuted
+                },
+                fontFamily = FontFamily.Monospace,
+                fontWeight = if (showMetronomeRecHint) FontWeight.Bold else FontWeight.Normal,
+                fontSize = 10.sp,
+                modifier = Modifier.alpha(if (hintVisible) 1f else 0f)
+            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
